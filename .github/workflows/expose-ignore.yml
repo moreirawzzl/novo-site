@@ -1,0 +1,34 @@
+name: Expose exact ZIP ignore file
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: write
+
+jobs:
+  expose:
+    if: github.event.issue.title == 'Expose ZIP ignore file'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Copy exact hidden file from uploaded ZIP
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error "https://raw.githubusercontent.com/moreirawzzl/novo-site/main/painel-vendas-video.zip" -o /tmp/site.zip
+          python - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('/tmp/site.zip') as z:
+              matches=[n for n in z.namelist() if n == 'painel-vendas/.gitignore']
+              if len(matches)!=1: raise SystemExit('Exact .gitignore not found')
+              content=z.read(matches[0])
+          open('zip-gitignore.txt','wb').write(content)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add zip-gitignore.txt
+          git commit -m "chore: expose uploaded archive ignore file"
+          git push origin HEAD:main
