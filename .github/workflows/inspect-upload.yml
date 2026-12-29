@@ -1,16 +1,15 @@
 name: Inspect uploaded site ZIP
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/inspect-upload.yml"
+  issues:
+    types: [opened]
 
 permissions:
   contents: read
 
 jobs:
   inspect:
+    if: github.event.issue.title == 'Run archive inspection'
     runs-on: ubuntu-latest
     steps:
       - name: Download uploaded ZIP
@@ -22,7 +21,7 @@ jobs:
       - name: Inspect and extract safely
         run: |
           python - <<'PY'
-          import zipfile, pathlib, json, re, sys
+          import zipfile, pathlib, json, re
           archive = pathlib.Path("/tmp/site.zip")
           out = pathlib.Path("inspected")
           out.mkdir()
@@ -30,8 +29,7 @@ jobs:
               bad = z.testzip()
               if bad:
                   raise SystemExit(f"Corrupt ZIP member: {bad}")
-              names = z.namelist()
-              print("ARCHIVE_ENTRIES", len(names))
+              print("ARCHIVE_ENTRIES", len(z.namelist()))
               total = 0
               for info in z.infolist():
                   p = pathlib.PurePosixPath(info.filename)
@@ -57,7 +55,6 @@ jobs:
               print("README_BEGIN")
               print(readme.read_text(errors="replace")[:12000])
               print("README_END")
-          # Report likely secrets without ever printing their values.
           patterns = {
               "private_key": re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
               "github_pat": re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),
