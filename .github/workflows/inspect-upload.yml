@@ -1,80 +1,55 @@
-name: Inspect uploaded site ZIP
+name: Publish extracted KZ source files
 
 on:
   issues:
     types: [opened]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  inspect:
-    if: github.event.issue.title == 'Run archive inspection'
+  publish:
+    if: github.event.issue.title == 'Publish extracted source'
     runs-on: ubuntu-latest
     steps:
-      - name: Download uploaded ZIP
+      - name: Checkout temporary repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Extract selected source files
+        shell: bash
         run: |
+          set -euo pipefail
           curl --fail --location --silent --show-error \
             "https://raw.githubusercontent.com/moreirawzzl/novo-site/main/painel-vendas-video.zip" \
             --output /tmp/site.zip
-          unzip -t /tmp/site.zip
-      - name: Inspect and extract safely
-        run: |
           python - <<'PY'
-          import zipfile, pathlib, json, re
-          archive = pathlib.Path("/tmp/site.zip")
-          out = pathlib.Path("inspected")
+          import zipfile, pathlib, shutil
+          out = pathlib.Path('/tmp/extracted')
           out.mkdir()
-          with zipfile.ZipFile(archive) as z:
-              bad = z.testzip()
-              if bad:
-                  raise SystemExit(f"Corrupt ZIP member: {bad}")
-              print("ARCHIVE_ENTRIES", len(z.namelist()))
-              total = 0
+          with zipfile.ZipFile('/tmp/site.zip') as z:
+              if z.testzip():
+                  raise SystemExit('ZIP inválido')
               for info in z.infolist():
                   p = pathlib.PurePosixPath(info.filename)
-                  if p.is_absolute() or ".." in p.parts:
-                      raise SystemExit(f"Unsafe path in ZIP: {info.filename}")
-                  if info.file_size > 100 * 1024 * 1024:
-                      raise SystemExit(f"Unusually large file: {info.filename}")
-                  total += info.file_size
-                  print(f"{info.file_size:>9} bytes  {info.filename}")
-              print("TOTAL_UNCOMPRESSED_BYTES", total)
+                  if p.is_absolute() or '..' in p.parts:
+                      raise SystemExit(f'Caminho inseguro: {info.filename}')
               z.extractall(out)
-          roots = [p for p in out.iterdir() if p.is_dir()]
-          print("ROOT_DIRS", [p.name for p in roots])
-          for p in sorted(out.rglob("*")):
-              if p.is_file() and (p.name.lower().startswith(".env") or p.name in {"id_rsa","credentials.json","service-account.json"}):
-                  print("SENSITIVE_FILENAME_REVIEW", p.relative_to(out))
-          pkg = next(out.rglob("package.json"), None)
-          if pkg:
-              data = json.loads(pkg.read_text())
-              print("PACKAGE_JSON", json.dumps(data, indent=2, ensure_ascii=False))
-          readme = next(out.rglob("README.md"), None)
-          if readme:
-              print("README_BEGIN")
-              print(readme.read_text(errors="replace")[:12000])
-              print("README_END")
-          patterns = {
-              "private_key": re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
-              "github_pat": re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),
-              "supabase_service_role": re.compile(r"sb_secret_[A-Za-z0-9_-]{20,}|service_role"),
-              "stripe_secret": re.compile(r"sk_live_[A-Za-z0-9]{12,}"),
-              "aws_access_key": re.compile(r"AKIA[0-9A-Z]{16}"),
-          }
-          for p in out.rglob("*"):
-              if not p.is_file() or p.stat().st_size > 2_000_000:
-                  continue
-              try: t=p.read_text(errors="ignore")
-              except Exception: continue
-              for label, pattern in patterns.items():
-                  if pattern.search(t):
-                      print("POSSIBLE_SECRET_PATTERN", label, p.relative_to(out))
+          src = out/'painel-vendas'
+          for rel in ['public/index.html', 'public/pedidos.html', 'README.md']:
+              if not (src/rel).is_file():
+                  raise SystemExit(f'Arquivo ausente: {rel}')
+              dst = pathlib.Path('extracted')/rel
+              dst.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copy2(src/rel, dst)
+          print('Arquivos extraídos.')
           PY
-      - name: Upload inspected source
-        uses: actions/upload-artifact@v4
-        with:
-          name: inspected-site-source
-          path: inspected/
-          if-no-files-found: error
-          retention-days: 2
+
+      - name: Commit extracted source
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add extracted/
+          git commit -m "chore: expose extracted uploaded site files"
+          git push origin HEAD:main
