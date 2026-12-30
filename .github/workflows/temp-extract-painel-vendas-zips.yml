@@ -1,0 +1,36 @@
+name: Temporary ZIP extraction
+
+on:
+  push:
+    branches:
+      - codex/extract-painel-vendas-zips-20261230
+
+permissions:
+  contents: read
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source ZIPs
+        uses: actions/checkout@v4
+
+      - name: Extract both project archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p extracted/painel-vendas-v2 extracted/painel-vendas-video
+          unzip -q painel-vendas-v2.zip -d extracted/painel-vendas-v2
+          unzip -q painel-vendas-video.zip -d extracted/painel-vendas-video
+          printf 'FILES FROM painel-vendas-v2.zip\n' > extracted/MANIFEST.txt
+          find extracted/painel-vendas-v2 -type f -printf '%P\n' | sort >> extracted/MANIFEST.txt
+          printf '\nFILES FROM painel-vendas-video.zip\n' >> extracted/MANIFEST.txt
+          find extracted/painel-vendas-video -type f -printf '%P\n' | sort >> extracted/MANIFEST.txt
+          zip -qr painel-vendas-extracted.zip extracted
+
+      - name: Upload extracted source as a short-lived artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: painel-vendas-extracted
+          path: painel-vendas-extracted.zip
+          retention-days: 1
