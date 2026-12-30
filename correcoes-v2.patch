@@ -1,0 +1,298 @@
+diff --git a/README.md b/README.md
+index 42a1adb..c2610e6 100644
+--- a/README.md
++++ b/README.md
+@@ -41,6 +41,8 @@ O suporte normal da loja continua no número de atendimento configurado separada
+ 3. Defina `ADMIN_PASSWORD` (senha do usuário `dono`, longa) e, para o login Google da equipe no painel, `GOOGLE_CLIENT_ID`. No Google Cloud, adicione o endereço do site em "Origens JavaScript autorizadas".
+ 4. Conecte o Descope ao projeto e ative os métodos citados em "Conta do cliente". Se usar domínio próprio, defina `SITE_ORIGIN` com o endereço oficial, por exemplo `https://sualoja.com`.
+ 
++Para dar acesso total ao painel a um e-mail sem escrevê-lo no código, defina `OWNER_EMAILS` (separe vários por vírgula) junto com `GOOGLE_CLIENT_ID`.
++
+ O banco na Vercel começa vazio: o conteúdo de `data/db.json` não é copiado. Localmente continua `npm start`.
+ 
+ ## Dados e segredos
+diff --git a/public/admin.html b/public/admin.html
+index f542265..6a78056 100644
+--- a/public/admin.html
++++ b/public/admin.html
+@@ -1,6 +1,6 @@
+ <!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Painel KZ CHEATS</title>
+ <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:wght@800&display=swap" rel="stylesheet">
+-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
++<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" integrity="sha512-CNgIRecGo7nphbeZ04Sc13ka07paqdeTu0WR1IM4kNcpmBAUSHSQX0FslNhTDadL4O5SAGapGt4FodqL8My0mA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+ <style>
+ *{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:#000;color:#fff;font:15px Barlow,system-ui}
+ h1,h2,.num{font-family:'Barlow Condensed',Impact,sans-serif;margin:0 0 12px}h1{font-size:40px}
+@@ -31,6 +31,17 @@ dialog{background:#12070a;color:#fff;border:1px solid #e61c2b;border-radius:10px
+ .home-slide-preview-copy span{display:block;margin-top:8px;color:#e0e0e0;font-size:12px;line-height:1.5}
+ @media(max-width:800px){#home-slide-form .row{flex-wrap:wrap}.home-slide-preview{min-height:190px}}
+ 
++@media(max-width:800px){
++ #app{display:block}
++ aside{position:sticky;top:0;z-index:5;padding:8px;scrollbar-width:none}
++ aside h2{display:none}
++ aside button{flex:none;white-space:nowrap;padding:10px 14px;border:1px solid #32141a;border-radius:20px}
++ main{padding:16px}h1{font-size:32px}input,select,textarea{font-size:16px}
++ .row{flex-wrap:wrap}.row>*{flex:1 1 120px}
++ .kpis{grid-template-columns:1fr 1fr;gap:8px}.box{padding:14px}.num{font-size:26px}#chart{height:150px}
++ #rows tr,#members tr{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 12px;padding:12px;margin-bottom:10px;border:1px solid #32141a;border-radius:10px;background:#12070a}
++ #rows td,#members td{border:0;padding:2px 0;overflow-wrap:anywhere}
++}
+ </style>
+ <div id="auth"><div class="brand"><h1>KZ<br>CHEATS</h1><p>Painel da equipe. Acesso com verificação em duas etapas.</p></div>
+ <div class="side"><form class="card" id="login"><h1>Entrar</h1>
+@@ -83,7 +94,8 @@ async function load(){
+   $('kpis').replaceChildren(...[['Última hora',brl(s.hour)],['Hoje',brl(s.day)],['Últimos 7 dias',brl(s.week)],['Este mês',brl(s.month)],['Equipe',s.team],['Views',n('view')],['Cliques',n('click')],['Pendentes',D.orders.filter(o=>o.status==='pendente').length]].map(([a,b])=>{const d=el('div',{className:'box',textContent:a});d.append(el('span',{className:'num',textContent:b}));return d}));
+   const max=Math.max(1,...s.days);$('chart').replaceChildren(...s.days.map((v,i)=>el('i',{style:'height:'+v/max*100+'%',title:'Dia '+(i+1)+': '+brl(v)})));
+   $('pick').replaceChildren(new Option('Novo anúncio',''),...D.products.map(p=>new Option(p.title,p.id)));$('pix').value=D.pix;
+-  $('members').replaceChildren(...D.team.map(m=>{const tr=el('tr');tr.append(el('td',{textContent:m.user}),el('td',{textContent:m.ok?'2FA ativo':'aguardando primeiro acesso'}));const td=el('td');if(D.me==='dono'&&m.user!=='dono'){const b=el('button',{textContent:'Remover'});b.onclick=async()=>{if(await post('/api/team',{email:m.user,remove:true}))load()};td.append(b)}tr.append(td);return tr}));
++  $('members').replaceChildren(...D.team.map(m=>{const tr=el('tr');tr.append(el('td',{textContent:m.user}),el('td',{textContent:m.ok?'2FA ativo':'aguardando primeiro acesso'}));const td=el('td');if(D.owner&&!m.owner){const b=el('button',{textContent:'Remover'});b.onclick=async()=>{const otp=prompt('Código 2FA para remover '+m.user);if(otp&&await post('/api/team',{email:m.user,remove:true,otp}))load()};td.append(b)}tr.append(td);return tr}));
++  for(const v of ['pay','team'])document.querySelector('[data-v='+v+']').hidden=!D.owner;
+   list();fill();fillHomeSlideEditor();
+ }
+ function fillHomeSlideEditor(){
+@@ -150,9 +162,9 @@ function view(){const h=el('h2'),m=el('div');F.title.value.split(' ').forEach((t
+ $('pick').onchange=fill;$('prod').oninput=e=>{if(e.target.id!=='pick')view()};
+ $('video').onchange=async()=>{const v=el('video',{muted:true,src:URL.createObjectURL($('video').files[0])});await new Promise(r=>v.onloadeddata=r);const c=el('canvas',{width:480,height:270}),out=[];
+   for(let i=0;i<8;i++){await new Promise(r=>{v.onseeked=r;v.currentTime=v.duration*(i+.5)/8});c.getContext('2d').drawImage(v,0,0,480,270);out.push(c.toDataURL('image/jpeg',.7))}frames=out;view()};
+-$('prod').onsubmit=async e=>{e.preventDefault();const b={id:$('pick').value||'p'+Date.now().toString(36),video:F.link.value,frames,colors,price:Math.round(F.price.value*100)};for(const k of K)b[k]=F[k].value;if(await post('/api/product',b)){const f=$('video').files[0];if(f&&!F.link.value.startsWith('https://')){const r=await fetch('/api/video?id='+b.id,{method:'POST',headers:{'content-type':f.type},body:f});if(!r.ok)alert('O vídeo completo não subiu. Use um MP4; na Vercel, cole o link https.')}await load();alert('Anúncio salvo')}};
++$('prod').onsubmit=async e=>{e.preventDefault();const b={id:$('pick').value||'p'+Date.now().toString(36),video:F.link.value,frames,colors,price:Math.round(F.price.value*100)};for(const k of K)b[k]=F[k].value;const old=D.products.find(p=>p.id===b.id);if(b.delivery!==(old?old.delivery:'')){b.otp=prompt('A entrega mudou. Digite um código 2FA novo');if(!b.otp)return}if(await post('/api/product',b)){const f=$('video').files[0];if(f&&!F.link.value.startsWith('https://')){const r=await fetch('/api/video?id='+b.id,{method:'POST',headers:{'content-type':f.type},body:f});if(!r.ok)alert('O vídeo completo não subiu. Use um MP4; na Vercel, cole o link https.')}await load();alert('Anúncio salvo')}};
+ $('del').onclick=async()=>{const otp=prompt('Excluir este produto? Digite o código 2FA para confirmar.');if(otp&&await post('/api/product/delete',{id:$('pick').value,otp})){await load();alert('Produto excluído')}};
+-$('tf').onsubmit=async e=>{e.preventDefault();if(await post('/api/team',{email:$('email').value})){$('email').value='';load()}};
++$('tf').onsubmit=async e=>{e.preventDefault();const otp=prompt('Código 2FA para adicionar um admin');if(otp&&await post('/api/team',{email:$('email').value,otp})){$('email').value='';load()}};
+ $('pixf').onsubmit=async e=>{e.preventDefault();const otp=prompt('Código 2FA para trocar a chave Pix');if(otp&&await post('/api/pix',{pix:$('pix').value,otp}))alert('Chave salva')};
+ $('out').onclick=async()=>{await post('/api/logout',{});location.reload()};
+ for(const b of document.querySelectorAll('aside [data-v]'))b.onclick=()=>{for(const x of document.querySelectorAll('aside [data-v]')){x.className=x===b?'on':'';$(x.dataset.v).hidden=x!==b}};
+diff --git a/public/index.html b/public/index.html
+index 6da07e0..7fe924b 100644
+--- a/public/index.html
++++ b/public/index.html
+@@ -344,6 +344,21 @@ html[data-theme="light"] .mods-intro-cta p{color:#606873}
+ html.catalog #mine,html.catalog .perks,html.catalog #pv-orders,html.catalog #pv-buy,html.catalog [data-f="top"],html.catalog nav a:not(:first-child),html.catalog #como,html.catalog #duvidas{display:none!important}
+ html.catalog .top{font-weight:600}
+ 
++@media(max-width:700px){
++ header{position:relative}
++ header .w{display:grid;grid-template-columns:1fr auto;gap:10px;min-height:0;padding-top:12px;padding-bottom:8px}
++ header .logo{font-size:27px}
++ header #q{grid-column:1/-1;order:2;margin:0;width:100%}
++ header nav{display:flex;grid-column:1/-1;order:3;gap:8px;overflow-x:auto;scrollbar-width:none}
++ header nav a{flex:none;padding:8px 14px;border:1px solid var(--line);border-radius:20px;font-size:13px}
++ header nav a[hidden]{display:none}
++ #admin-access{border-color:var(--red)}
++ #mine{padding:9px 12px;font-size:13px}
++ input,select{font-size:16px!important}
++ #mine,.info>button,.btn,#account-submit,#account-google,#account-code-submit{min-height:44px}
++ #grid{grid-template-columns:1fr;gap:16px}
++ .account-modal{max-height:calc(100dvh - 12px)}
++}
+ </style>
+ <div id="page-loader" role="status" aria-live="polite"><div class="loader-mark"><span class="loader-ring" aria-hidden="true"></span><span>KZ CHEATS</span><small style="font:500 11px Barlow,sans-serif;color:#737986;letter-spacing:0">Preparando sua experiência…</small></div></div>
+ <div class="top">Fim de ano na KZ: veja a prévia antes de pagar. Suporte pelo WhatsApp.</div>
+@@ -715,7 +730,7 @@ function hero(){const list=all.slice(0,4),p=list[slide%list.length];if(!p)return
+ document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelector('.tabs .on').className='';b.className='on';tab=b.dataset.f;render()});
+ $('q').oninput=render;
+ 
+-fetch('/api/admin').then(r=>r.ok?r.json():null).then(data=>{if(data?.me==='dono')$('admin-access').hidden=false}).catch(()=>{});
++fetch('/api/admin').then(r=>r.ok?r.json():null).then(data=>{if(data?.owner)$('admin-access').hidden=false}).catch(()=>{});
+ config.then(cfg=>{if(!cfg.catalogOnly)return refreshCustomer()}).then(async()=>{
+  if(catalogOnly)return;
+  const hash=location.hash.slice(1),messages={entrar:'','erro-google':'Não foi possível entrar com o Google. Tente novamente.','aguarde-codigo':'Aguarde um minuto antes de pedir outro código.','acesso-indisponivel':'O acesso está indisponível no momento. Tente mais tarde.'};
+diff --git a/public/pedidos.html b/public/pedidos.html
+index 952d093..dd0b3ba 100644
+--- a/public/pedidos.html
++++ b/public/pedidos.html
+@@ -10,6 +10,11 @@ article{--c:#f4b740;background:#12070a;border:1px solid #32141a;border-left:6px
+ .top{display:flex;justify-content:space-between;gap:12px;align-items:start}h2{font-size:30px}.price{font-size:30px;white-space:nowrap}small{color:#b8a3a6}
+ .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:18px 0;font-size:13px;color:#776a6c}.steps span{border-top:4px solid #32141a;padding-top:8px}.steps .ok{border-color:var(--c);color:#fff}
+ .key{border:1px dashed #5a2a33;border-radius:8px;padding:12px;margin-bottom:10px;overflow-wrap:anywhere}.act{display:flex;gap:8px;flex-wrap:wrap}
++@media(max-width:600px){
++ nav{position:sticky;top:0;z-index:5;background:#000}
++ header{padding:28px 16px 20px}main{padding:16px}article{padding:16px}h2,.price{font-size:25px}
++ .steps{font-size:11px}.act>*{flex:1 1 100%;min-height:44px;text-align:center}
++}
+ </style>
+ <nav><a href="/">‹ Loja</a><b>KZ <i>CHEATS</i></b><a href="#" id="out">Sair</a></nav>
+ <header><div><h1>Meus pedidos</h1><p id="sum">Carregando…</p></div></header>
+diff --git a/server.mjs b/server.mjs
+index 3a0625a..632dab5 100644
+--- a/server.mjs
++++ b/server.mjs
+@@ -33,8 +33,11 @@ const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+ const KV = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL, KT = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+ const VERCEL = !!process.env.VERCEL;
+ const catalogOnly = VERCEL && (!KV || !KT);
+-const redis = async (...c) => { const j = await (await fetch(KV, { method: 'POST', headers: { authorization: 'Bearer ' + KT }, body: JSON.stringify(c) })).json(); if (j.error) throw Error(j.error); return j.result; };
++const redis = async (...c) => { const j = await (await fetch(KV, { method: 'POST', headers: { authorization: 'Bearer ' + KT }, body: JSON.stringify(c), signal: AbortSignal.timeout(8000) })).json(); if (j.error) throw Error(j.error); return j.result; };
+ const sha = v => crypto.createHash('sha256').update(String(v)).digest('hex');
++// E-mails com acesso total ao painel: definidos só no ambiente, nunca no código.
++const owners = () => (process.env.OWNER_EMAILS || '').toLowerCase().split(/[,;\s]+/).filter(e => e.includes('@'));
++const isOwner = user => user === 'dono' || owners().includes(user);
+ let db, dirty = false;
+ const fresh = () => ({
+   secret: rnd(32), pix: 'CONFIGURE-SUA-CHAVE-PIX', orders: [], events: {},
+@@ -50,6 +53,7 @@ const init = d => {
+   .map(([title, price], i) => ({ id: 'demo' + i, demo: true, title, word: title.split(' ')[1], price, delivery: 'Entrega de demonstração', frames: [], text: '#ffffff', wordColor: '#e61c2b', bg: '#12070a', border: '#32141a', bar: '#e61c2b' }));
+   d.homeSlides = cleanHomeSlides(d.homeSlides ?? freshHomeSlides());
+   for (const a of d.admins) a.totp ||= secret();
++  for (const user of owners()) if (!d.admins.some(a => a.user === user)) { d.admins.push({ user, totp: secret() }); save(); }
+   // In production the owner password belongs only in Vercel's secret store.
+   if (VERCEL) delete d.admins[0].pass;
+   else if (process.env.ADMIN_PASSWORD) d.admins[0].pass = process.env.ADMIN_PASSWORD;
+@@ -81,14 +85,27 @@ const totp = (secret, step) => {
+   return String((h.readUInt32BE(h[19] & 15) & 0x7fffffff) % 1e6).padStart(6, '0');
+ };
+ const secret = () => [...crypto.randomBytes(32)].map(b => B32[b % 32]).join('');
+-const okTotp = (a, code) => { const s = Math.floor(Date.now() / 3e4); return [s - 1, s, s + 1].some(x => totp(a.totp, x) === code); };
++const same = (a, b) => crypto.timingSafeEqual(Buffer.from(sha(a), 'hex'), Buffer.from(sha(b), 'hex'));
++// Cada código vale uma vez só; 6 erros seguidos bloqueiam a conta por 15 minutos.
++const okTotp = (a, code) => {
++  const now = Date.now();
++  if (a.lockedUntil > now) return false;
++  const s = Math.floor(now / 3e4);
++  const step = [s - 1, s, s + 1].find(x => x > (a.lastStep || 0) && same(totp(a.totp, x), code));
++  if (step === undefined) {
++    a.fails = (a.fails || 0) + 1;
++    if (a.fails >= 6) { a.fails = 0; a.lockedUntil = now + 9e5; }
++    save(); return false;
++  }
++  a.lastStep = step; a.fails = 0; save(); return true;
++};
+ const googleEmail = async credential => {
+-  const t = await (await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(credential))).json();
++  const t = await (await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(credential), { signal: AbortSignal.timeout(8000) })).json();
+   return process.env.GOOGLE_CLIENT_ID && t.aud === process.env.GOOGLE_CLIENT_ID && t.email_verified === 'true' ? t.email.toLowerCase() : null;
+ };
+-const body = req => req.body !== undefined ? Promise.resolve(req.body) : new Promise((ok, no) => {
++const body = (req, max = 6e6) => req.parsed !== undefined ? Promise.resolve(req.parsed) : req.body !== undefined ? Promise.resolve(req.body) : new Promise((ok, no) => {
+   let s = '';
+-  req.on('data', d => { s += d; if (s.length > 6e6) { no(Error('grande')); req.destroy(); } });
++  req.on('data', d => { s += d; if (s.length > max) { no(Error('grande')); req.destroy(); } });
+   req.on('end', () => { try { ok(JSON.parse(s || '{}')); } catch (e) { no(e); } });
+ });
+ const color = v => /^#[0-9a-f]{6}$/i.test(v) ? v : '#ffffff';
+@@ -123,7 +140,8 @@ const run = async (req, res) => {
+   const mutates = req.method === 'POST' || path === callbackPath;
+   const send = async (code, data, type = 'application/json', head = {}) => {
+     if (mutates || !KV) await flush();
+-    res.writeHead(code, { 'content-type': type + '; charset=utf-8', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'cache-control': 'no-store', ...head });
++    res.writeHead(code, { 'content-type': type + '; charset=utf-8', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'cache-control': 'no-store', 'referrer-policy': 'strict-origin-when-cross-origin',
++      'content-security-policy': "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'", ...head });
+     res.end(type === 'application/json' ? JSON.stringify(data) : data);
+   };
+   try {
+@@ -177,7 +195,7 @@ const run = async (req, res) => {
+     }
+     if (req.method === 'GET' && path === '/api/admin') {
+       if (!logged) return send(401, { error: 'Entre' });
+-      return send(200, { stats: stats(), products: db.products, homeSlides: cleanHomeSlides(db.homeSlides), orders: db.orders.map(({ token, ...o }) => o).reverse(), pix: db.pix, events: Object.keys(db.events), me: admin.user, team: db.admins.map(a => ({ user: a.user, ok: !!a.ok })) });
++      return send(200, { stats: stats(), products: db.products, homeSlides: cleanHomeSlides(db.homeSlides), orders: db.orders.map(({ token, ...o }) => o).reverse(), pix: db.pix, events: Object.keys(db.events), me: admin.user, owner: isOwner(admin.user), team: db.admins.map(a => ({ user: a.user, ok: !!a.ok, owner: isOwner(a.user) })) });
+     }
+     if (req.method === 'POST' && path === '/api/video') {
+       const p = logged && db.products.find(x => x.id === url.searchParams.get('id'));
+@@ -212,7 +230,7 @@ const run = async (req, res) => {
+       let a;
+       if (path === '/api/login') a = db.admins.find(a => {
+         const password = VERCEL && a.user === 'dono' ? process.env.ADMIN_PASSWORD : a.pass;
+-        return a.user === b.user && password && password === b.pass;
++        return a.user === b.user && !!password && typeof b.pass === 'string' && same(password, b.pass);
+       });
+       else { const email = await googleEmail(b.credential); a = email && db.admins.find(a => a.user === email); }
+       if (!a) return send(401, { error: 'Conta ou senha sem acesso ao painel' });
+@@ -233,13 +251,17 @@ const run = async (req, res) => {
+     if (path === '/api/logout') { db.sessions = db.sessions.filter(x => x !== admin); save(); return send(200, {}); }
+     if (path === '/api/team') {
+       const email = String(b.email).trim().toLowerCase();
+-      if (admin.user !== 'dono') return send(403, { error: 'Só o dono altera a equipe' });
++      if (!isOwner(admin.user)) return send(403, { error: 'Só o dono altera a equipe' });
++      if (isOwner(email)) return send(400, { error: 'Esse acesso é definido no servidor' });
+       if (!/^[^@\s]+@gmail\.com$/.test(email)) return send(400, { error: 'Informe um Gmail válido' });
++      if (!okTotp(db.admins.find(a => a.user === admin.user), b.otp)) return send(401, { error: 'Código 2FA incorreto ou já usado' });
++      db.sessions = db.sessions.filter(s => s.user !== email);
+       db.admins = db.admins.filter(a => a.user !== email);
+       if (!b.remove) db.admins.push({ user: email, totp: secret() });
+       save(); return send(200, {});
+     }
+-    if (['/api/confirm', '/api/pix', '/api/product/delete'].includes(path) && !okTotp(db.admins.find(a => a.user === admin.user), b.otp)) return send(401, { error: 'Código 2FA incorreto' });
++    if (path === '/api/pix' && !isOwner(admin.user)) return send(403, { error: 'Só o dono altera a chave Pix' });
++    if (['/api/confirm', '/api/pix', '/api/product/delete'].includes(path) && !okTotp(db.admins.find(a => a.user === admin.user), b.otp)) return send(401, { error: 'Código 2FA incorreto ou já usado' });
+     if (path === '/api/product/delete') {
+       const p = db.products.find(x => x.id === b.id);
+       if (!p) return send(404, { error: 'Produto não existe' });
+@@ -253,6 +275,8 @@ const run = async (req, res) => {
+       for (const k of ['text', 'wordColor', 'bg', 'border', 'bar']) p[k] = color(b[k]);
+       p.colors = Object.fromEntries(Object.entries(b.colors || {}).slice(0, 40).filter(([k, v]) => /^\d{1,2}$/.test(k) && /^#[0-9a-f]{6}$/i.test(v)));
+       const i = db.products.findIndex(x => x.id === p.id);
++      if (p.delivery !== (i < 0 ? '' : db.products[i].delivery) && !okTotp(db.admins.find(a => a.user === admin.user), b.otp))
++        return send(401, { error: 'Para alterar a entrega, informe um código 2FA novo', needOtp: true });
+       if (i < 0) db.products.push(p); else db.products[i] = p;
+       db.products = db.products.filter(x => !x.demo || x.id === p.id);
+     } else if (path === '/api/confirm') {
+@@ -265,14 +289,33 @@ const run = async (req, res) => {
+   } catch { send(400, { error: 'Requisição inválida' }); }
+ };
+ 
+-// vídeo completo: sem link direto para o arquivo e sem abrir como página
++const publicHttps = v => {
++  try {
++    const u = new URL(v), h = u.hostname;
++    return u.protocol === 'https:' && h.includes('.') && !/^[\d.]+$/.test(h) && !h.startsWith('[') && !/\.(local|internal|localhost)\.?$/.test(h) ? u : null;
++  } catch { return null; }
++};
++// segue no máximo 3 redirecionamentos, validando cada destino
++const fetchVideo = async (target, headers) => {
++  for (let i = 0; i < 4; i++) {
++    const u = publicHttps(target); if (!u) break;
++    const r = await fetch(u, { headers, redirect: 'manual' });
++    if (r.status < 300 || r.status >= 400) return r;
++    target = new URL(r.headers.get('location'), u).href;
++  }
++  throw Error('fonte');
++};
++
++// vídeo de demonstração: é PÚBLICO (quem abre a loja consegue baixar). Não coloque aqui o conteúdo pago.
+ async function video(req, res, url) {
++  const ip = VERCEL ? String(req.headers['x-forwarded-for'] || '').split(',')[0] : req.socket.remoteAddress;
++  if (limit(ip + 'video', 180, 6e4)) { res.writeHead(429); return res.end(); }
+   const data = KV ? JSON.parse(await redis('GET', 'kz:db')) : db;
+   const p = data.products.find(x => x.id === url.searchParams.get('id')), dest = req.headers['sec-fetch-dest'], range = req.headers.range;
+   if (!p?.video || (dest && dest !== 'video')) { res.writeHead(404); return res.end(); }
+   const head = { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'cache-control': 'private, no-store', 'content-disposition': 'inline', 'x-content-type-options': 'nosniff', 'cross-origin-resource-policy': 'same-origin' };
+   if (p.video !== 'local') {
+-    const r = await fetch(p.video, { headers: range ? { range } : {} });
++    const r = await fetchVideo(p.video, range ? { range } : {});
+     if (!r.ok) throw Error('fonte');
+     for (const h of ['content-length', 'content-range']) if (r.headers.get(h)) head[h] = r.headers.get(h);
+     res.writeHead(r.status, head); return pipeline(Readable.fromWeb(r.body), res);
+@@ -286,8 +329,15 @@ async function video(req, res, url) {
+ }
+ 
+ let queue = Promise.resolve();
+-export default function handler(req, res) {
+-  const url = new URL(req.url, 'http://x');
++const BIG = ['/api/product', '/api/confirm', '/api/home-slides'];
++export default async function handler(req, res) {
++  let url;
++  try { url = new URL(req.url, 'http://x'); } catch { res.writeHead(400); return res.end(); }
++  // Recebe o corpo ANTES de entrar na fila: um envio lento não trava o resto da loja.
++  if (req.method === 'POST' && url.pathname !== '/api/video' && req.headers['content-type']?.startsWith('application/json')) {
++    try { req.parsed = await body(req, BIG.includes(url.pathname) ? 6e6 : 16e3); }
++    catch { if (!res.destroyed) { res.writeHead(400); res.end(); } return; }
++  }
+   if (req.method === 'GET' && url.pathname === '/api/video') return video(req, res, url).catch(() => { if (!res.headersSent) res.writeHead(404); res.end(); });
+   return queue = queue.then(async () => {
+     const id = rnd(8), lock = !catalogOnly && KV && (req.method === 'POST' || url.pathname === callbackPath);
+@@ -301,5 +351,5 @@ export default function handler(req, res) {
+ if (!VERCEL) {
+   await load(); save(); await flush();
+   const port = Number(process.env.PORT) || 3000;
+-  http.createServer(handler).listen(port, process.env.HOST || '0.0.0.0', () => console.log(`Loja: http://localhost:${port}  |  Painel: http://localhost:${port}/admin\nusuário: dono  senha: ${db.admins[0].pass}`));
++  http.createServer(handler).listen(port, process.env.HOST || '0.0.0.0', () => console.log(`Loja: http://localhost:${port}  |  Painel: http://localhost:${port}/admin\nusuário: dono  senha: ${process.env.ADMIN_PASSWORD ? '(a do ADMIN_PASSWORD)' : db.admins[0].pass}`));
+ }
+diff --git a/vercel.json b/vercel.json
+index e614456..cd29752 100644
+--- a/vercel.json
++++ b/vercel.json
+@@ -1 +1 @@
+-{"functions":{"api/index.mjs":{"includeFiles":"public/**"}},"rewrites":[{"source":"/(.*)","destination":"/api"}],"headers":[{"source":"/(.*)","headers":[{"key":"X-Frame-Options","value":"DENY"},{"key":"X-Content-Type-Options","value":"nosniff"}]}]}
++{"functions":{"api/index.mjs":{"includeFiles":"public/**"}},"rewrites":[{"source":"/(.*)","destination":"/api"}],"headers":[{"source":"/(.*)","headers":[{"key":"X-Frame-Options","value":"DENY"},{"key":"X-Content-Type-Options","value":"nosniff"},{"key":"Referrer-Policy","value":"strict-origin-when-cross-origin"},{"key":"Content-Security-Policy","value":"frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"},{"key":"Permissions-Policy","value":"camera=(), microphone=(), geolocation=()"}]}]}
